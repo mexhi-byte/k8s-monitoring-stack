@@ -1,0 +1,62 @@
+rule_files:
+  - ../charts/monitoring-extras/rules/workloads.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: DeploymentDown fires when nothing is available, not during a normal rollout
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="shop", deployment="api"}'
+        values: "2x20"
+      - series: 'kube_deployment_status_replicas_available{namespace="shop", deployment="api"}'
+        values: "2 2 0x18"
+      - series: 'kube_deployment_spec_replicas{namespace="shop", deployment="web"}'
+        values: "2x20"
+      - series: 'kube_deployment_status_replicas_available{namespace="shop", deployment="web"}'
+        values: "2 1 1 2x17"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DeploymentDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: shop
+              deployment: api
+            exp_annotations:
+              summary: "shop/api has no running replica"
+              description: "Nothing is serving this deployment. Users of it are affected now."
+              runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#deploymentdown
+
+  - name: A deployment scaled to zero on purpose is not an alert
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="shop", deployment="batch"}'
+        values: "0x20"
+      - series: 'kube_deployment_status_replicas_available{namespace="shop", deployment="batch"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DeploymentDown
+        exp_alerts: []
+
+  - name: PodCrashLooping fires after repeated restarts
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="shop", pod="api-1", container="api"}'
+        values: "0+1x30"
+      - series: 'kube_pod_container_status_restarts_total{namespace="shop", pod="web-1", container="web"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PodCrashLooping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: shop
+              pod: api-1
+              container: api
+            exp_annotations:
+              summary: "shop/api-1 keeps restarting"
+              description: "Container api restarted more than 3 times in 15 minutes."
+              runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#podcrashlooping

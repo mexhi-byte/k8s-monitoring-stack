@@ -1,0 +1,68 @@
+groups:
+  - name: nodes
+    rules:
+      - alert: NodeDown
+        expr: up{job="node-exporter"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node {{ $labels.instance }} is not answering"
+          description: "Prometheus has not been able to scrape node-exporter on {{ $labels.instance }} for 5 minutes."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodedown
+
+      - alert: NodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node {{ $labels.node }} is NotReady"
+          description: "The kubelet on {{ $labels.node }} has reported NotReady for 5 minutes. Pods on it will be moved."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodenotready
+
+      - alert: NodeMemoryHigh
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory on {{ $labels.instance }} is {{ $value | printf \"%.0f\" }}% used"
+          description: "Less than 10% of memory has been available for 10 minutes. The kernel may start killing processes."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodememoryhigh
+
+      - alert: NodeCPUHigh
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100 > 90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU on {{ $labels.instance }} is {{ $value | printf \"%.0f\" }}% busy"
+          description: "CPU usage has stayed above 90% for 15 minutes."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodecpuhigh
+
+      - alert: NodeDiskAlmostFull
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs",mountpoint!~"/run.*|/var/lib/kubelet/.*"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs",mountpoint!~"/run.*|/var/lib/kubelet/.*"}) * 100 < 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | printf \"%.0f\" }}% free"
+          description: "Under 10% free space. Below 5% the kubelet starts evicting pods."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodediskalmostfull
+
+      - alert: NodeDiskWillFillIn24h
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs",mountpoint!~"/run.*|/var/lib/kubelet/.*"}[6h], 24 * 3600) < 0
+          and
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs",mountpoint!~"/run.*|/var/lib/kubelet/.*"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs",mountpoint!~"/run.*|/var/lib/kubelet/.*"}) * 100 < 40
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} will be full within a day"
+          description: "At the growth rate of the last 6 hours this filesystem runs out of space in under 24 hours."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodediskwillfillin24h

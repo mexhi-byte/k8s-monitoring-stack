@@ -1,0 +1,72 @@
+groups:
+  - name: gitops
+    rules:
+      - alert: ArgoAppOutOfSync
+        expr: argocd_app_info{sync_status!="Synced"} == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Argo CD application {{ $labels.name }} is {{ $labels.sync_status }}"
+          description: "The cluster has differed from git for 30 minutes. Auto-sync is failing or someone changed the cluster by hand."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#argoappoutofsync
+
+      - alert: ArgoAppUnhealthy
+        expr: argocd_app_info{health_status=~"Degraded|Missing"} == 1
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Argo CD application {{ $labels.name }} is {{ $labels.health_status }}"
+          description: "Resources of this application are failing or missing."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#argoappunhealthy
+
+  - name: certificates
+    rules:
+      - alert: CertificateExpiresSoon
+        expr: (certmanager_certificate_expiration_timestamp_seconds - time()) / 86400 < 14
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | printf \"%.0f\" }} days"
+          description: "cert-manager should have renewed it already, so renewal is failing."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#certificateexpiressoon
+
+      - alert: CertificateNotReady
+        expr: certmanager_certificate_ready_status{condition="False"} == 1
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is not ready"
+          description: "cert-manager could not issue this certificate. The ingress that uses it serves a wrong or expired certificate."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#certificatenotready
+
+  - name: ingress
+    rules:
+      - alert: IngressHighErrorRate
+        expr: |
+          sum by (service) (rate(traefik_service_requests_total{code=~"5.."}[5m]))
+            / sum by (service) (rate(traefik_service_requests_total[5m])) * 100 > 5
+          and
+          sum by (service) (rate(traefik_service_requests_total[5m])) > 0.2
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | printf \"%.1f\" }}% of requests to {{ $labels.service }} fail"
+          description: "More than 5% of requests through the ingress have returned a 5xx error for 10 minutes."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#ingresshigherrorrate
+
+  - name: logging
+    rules:
+      - alert: LogsNotArriving
+        expr: sum(rate(loki_distributor_lines_received_total[10m])) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Loki has received no log lines for 15 minutes"
+          description: "A running cluster always produces logs, so the collectors or Loki itself are broken."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#logsnotarriving

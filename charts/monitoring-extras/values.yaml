@@ -1,0 +1,21 @@
+# Label the Grafana sidecar looks for.
+dashboards:
+  label: grafana_dashboard
+  labelValue: "1"
+  folder: Platform
+
+# Extra labels on every PrometheusRule. Only needed when Prometheus selects
+# rules by label; the stack in this repo selects all of them.
+rules:
+  labels: {}
+
+# Small webhook that logs every Alertmanager notification. It makes the
+# alert path testable end to end without an external account.
+alertSink:
+  enabled: true
+  image:
+    repository: mendhak/http-https-echo
+    tag: "37"
+  resources:
+    requests: { cpu: 5m, memory: 48Mi }
+    limits: { memory: 128Mi }

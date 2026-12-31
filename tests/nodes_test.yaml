@@ -1,0 +1,76 @@
+rule_files:
+  - ../charts/monitoring-extras/rules/nodes.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: NodeDown waits 5 minutes, then fires
+    interval: 1m
+    input_series:
+      - series: 'up{job="node-exporter", instance="node-1"}'
+        values: "1 1 0x10"
+      - series: 'up{job="node-exporter", instance="node-2"}'
+        values: "1x12"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NodeDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: NodeDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node-exporter
+              instance: node-1
+            exp_annotations:
+              summary: "Node node-1 is not answering"
+              description: "Prometheus has not been able to scrape node-exporter on node-1 for 5 minutes."
+              runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodedown
+
+  - name: NodeMemoryHigh fires at 95% used and stays quiet at 50%
+    interval: 1m
+    input_series:
+      - series: 'node_memory_MemTotal_bytes{instance="node-1"}'
+        values: "1000x20"
+      - series: 'node_memory_MemAvailable_bytes{instance="node-1"}'
+        values: "50x20"
+      - series: 'node_memory_MemTotal_bytes{instance="node-2"}'
+        values: "1000x20"
+      - series: 'node_memory_MemAvailable_bytes{instance="node-2"}'
+        values: "500x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NodeMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: node-1
+            exp_annotations:
+              summary: "Memory on node-1 is 95% used"
+              description: "Less than 10% of memory has been available for 10 minutes. The kernel may start killing processes."
+              runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodememoryhigh
+
+  - name: NodeDiskAlmostFull ignores tmpfs and fires on the root disk
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-1", mountpoint="/", fstype="ext4"}'
+        values: "1000x10"
+      - series: 'node_filesystem_avail_bytes{instance="node-1", mountpoint="/", fstype="ext4"}'
+        values: "50x10"
+      - series: 'node_filesystem_size_bytes{instance="node-1", mountpoint="/dev/shm", fstype="tmpfs"}'
+        values: "1000x10"
+      - series: 'node_filesystem_avail_bytes{instance="node-1", mountpoint="/dev/shm", fstype="tmpfs"}'
+        values: "10x10"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: NodeDiskAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node-1
+              mountpoint: /
+              fstype: ext4
+            exp_annotations:
+              summary: "/ on node-1 has 5% free"
+              description: "Under 10% free space. Below 5% the kubelet starts evicting pods."
+              runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#nodediskalmostfull

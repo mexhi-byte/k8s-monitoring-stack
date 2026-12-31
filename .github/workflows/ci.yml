@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  PROMETHEUS_IMAGE: prom/prometheus:v3.5.0
+  KUBECONFORM_VERSION: v0.7.0
+  # Keep equal to the versions the cluster repo deploys.
+  KPS_VERSION: 96.14.1
+  LOKI_VERSION: 22.8.2
+  ALLOY_VERSION: 1.17.0
+
+jobs:
+  rules:
+    name: alert rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check rule syntax
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            check rules charts/monitoring-extras/rules/nodes.yaml charts/monitoring-extras/rules/workloads.yaml charts/monitoring-extras/rules/platform.yaml
+
+      - name: Run the rule unit tests
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            test rules tests/nodes_test.yaml tests/workloads_test.yaml tests/platform_test.yaml
+
+      - name: Every alert has a runbook section
+        run: python3 scripts/check_runbook.py
+
+  charts:
+    name: charts and values
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+
+      - name: Lint YAML
+        run: |
+          pip install --quiet yamllint
+          yamllint .
+
+      - name: Dashboards are valid JSON and match the generator
+        run: |
+          python3 scripts/build_dashboards.py
+          git diff --exit-code -- charts/monitoring-extras/dashboards
+
+      - name: Lint and validate the extras chart
+        run: |
+          helm lint charts/monitoring-extras
+          helm template extras charts/monitoring-extras -n monitoring \
+            | kubeconform -strict -summary \
+                -schema-location default \
+                -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+
+      - name: The values still render with the pinned upstream charts
+        run: |
+          helm template kps kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts \
+            --version "$KPS_VERSION" -n monitoring -f values/kube-prometheus-stack.yaml > /dev/null
+          helm template loki loki --repo https://grafana-community.github.io/helm-charts \
+            --version "$LOKI_VERSION" -n monitoring -f values/loki.yaml > /dev/null
+          helm template alloy alloy --repo https://grafana.github.io/helm-charts \
+            --version "$ALLOY_VERSION" -n monitoring -f values/alloy.yaml > /dev/null

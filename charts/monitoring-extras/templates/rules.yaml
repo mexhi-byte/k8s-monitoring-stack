@@ -1,0 +1,19 @@
+{{- /*
+One PrometheusRule per file in rules/. The files stay in plain Prometheus
+format, so promtool can check and unit-test them without Helm.
+*/ -}}
+{{- range $path, $_ := .Files.Glob "rules/*.yaml" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "monitoring-extras.basename" $path }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "monitoring-extras.labels" $ | nindent 4 }}
+    {{- with $.Values.rules.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- $.Files.Get $path | nindent 2 }}
+{{- end }}

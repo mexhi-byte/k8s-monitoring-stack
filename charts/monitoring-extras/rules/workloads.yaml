@@ -1,0 +1,68 @@
+groups:
+  - name: workloads
+    rules:
+      - alert: PodCrashLooping
+        expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} keeps restarting"
+          description: "Container {{ $labels.container }} restarted more than 3 times in 15 minutes."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#podcrashlooping
+
+      - alert: PodNotReady
+        expr: |
+          sum by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Unknown"}) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} has not started for 15 minutes"
+          description: "The pod is stuck in Pending or Unknown. It is usually a scheduling, image or volume problem."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#podnotready
+
+      - alert: ContainerOOMKilled
+        expr: |
+          (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1)
+          and on (namespace, pod, container)
+          (increase(kube_pod_container_status_restarts_total[10m]) > 0)
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} was killed for using too much memory"
+          description: "Container {{ $labels.container }} went over its memory limit and was restarted."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#containeroomkilled
+
+      - alert: DeploymentReplicasMismatch
+        expr: |
+          kube_deployment_spec_replicas != kube_deployment_status_replicas_available
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.deployment }} does not have all its replicas"
+          description: "The number of available replicas has differed from the wanted number for 15 minutes."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#deploymentreplicasmismatch
+
+      - alert: DeploymentDown
+        expr: |
+          kube_deployment_spec_replicas > 0 and kube_deployment_status_replicas_available == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.deployment }} has no running replica"
+          description: "Nothing is serving this deployment. Users of it are affected now."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#deploymentdown
+
+      - alert: VolumeAlmostFull
+        expr: |
+          (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes) * 100 < 15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Volume {{ $labels.persistentvolumeclaim }} in {{ $labels.namespace }} has {{ $value | printf \"%.0f\" }}% free"
+          description: "The persistent volume is more than 85% full."
+          runbook_url: https://github.com/mexhi-byte/k8s-monitoring-stack/blob/main/RUNBOOK.md#volumealmostfull
