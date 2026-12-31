@@ -80,6 +80,13 @@ alloy:
         stage.regex {
           expression = "(?i)(\"level\"\\s*:\\s*\"|level=)(?P<level>debug|info|warn|warning|error|fatal)"
         }
+        // INFO, Info and info are one level, not three.
+        // The chart runs this text through Helm, so the braces that belong
+        // to Alloy are wrapped in a Helm string.
+        stage.template {
+          source   = "level"
+          template = "{{ `{{ ToLower .Value }}` }}"
+        }
         stage.labels {
           values = { level = "" }
         }
