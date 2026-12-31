@@ -213,7 +213,7 @@
       },
       "targets": [
         {
-          "expr": "{namespace=\"monitoring\", app=\"alert-sink\"} |= \"alerts\"",
+          "expr": "{namespace=\"monitoring\", app=\"alert-sink\"} |= \"alertname\"",
           "refId": "A",
           "datasource": {
             "type": "loki",

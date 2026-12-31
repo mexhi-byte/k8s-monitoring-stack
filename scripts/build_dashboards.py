@@ -219,7 +219,7 @@ def logs():
     b.row("Lines")
     b.logs("Errors", '{namespace=~"$namespace", level=~"error|fatal"} |= "$search"', h=9)
     b.logs("Alert notifications delivered by Alertmanager",
-           '{namespace="monitoring", app="alert-sink"} |= "alerts"', h=7,
+           '{namespace="monitoring", app="alert-sink"} |= "alertname"', h=7,
            desc="Every notification Alertmanager sends is logged by the alert sink.")
     b.logs("All lines", '{namespace=~"$namespace"} |= "$search"', h=14)
     b.save("logs.json")
