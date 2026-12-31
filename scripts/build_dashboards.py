@@ -81,9 +81,12 @@ class Board:
         self.add("timeseries", title,
                  [{"expr": e, "legendFormat": legend} for e, legend in queries], **kw)
 
-    def table(self, title, expr, **kw):
+    def table(self, title, expr, value="Value", **kw):
         kw.setdefault("options", {"showHeader": True})
         self.add("table", title, [{"expr": expr, "instant": True, "format": "table"}], **kw)
+        # Prometheus adds a timestamp column to every instant query: hide it.
+        self.panels[-1]["transformations"] = [{"id": "organize", "options": {
+            "excludeByName": {"Time": True}, "renameByName": {"Value": value}}}]
 
     def logs(self, title, expr, **kw):
         kw.setdefault("w", 24)
@@ -99,7 +102,7 @@ class Board:
 
 
 GOOD_BAD = [("green", None), ("red", 1)]
-FS = 'fstype!~"tmpfs|overlay|squashfs|ramfs",mountpoint!~"/run.*|/var/lib/kubelet/.*"'
+FS = 'fstype!~"tmpfs|overlay|squashfs|ramfs",mountpoint!~"/run.*|/var/lib/kubelet/.*|/etc/.*"'
 
 
 def cluster_overview():
@@ -146,10 +149,11 @@ def cluster_overview():
             unit="bytes", w=12)
     b.table("Containers that restarted in the last 24 hours",
             'sort_desc(sum by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[24h])) > 0)',
-            w=12, h=9)
+            value="Restarts", w=12, h=9)
     b.table("Volumes, percent used",
-            'sort_desc((1 - kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes) * 100)',
-            w=12, h=9, unit="percent")
+            'sort_desc(max by (namespace, persistentvolumeclaim) '
+            '((1 - kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes) * 100))',
+            value="Used", w=12, h=9, unit="percent")
     b.save("cluster-overview.json")
 
 
@@ -161,23 +165,24 @@ def gitops_and_ingress():
            thresholds=[("green", None), ("orange", 1)])
     b.stat("Not healthy", 'count(argocd_app_info{health_status!="Healthy"}) or vector(0)',
            thresholds=GOOD_BAD)
-    b.stat("Syncs, last 24h", "sum(increase(argocd_app_sync_total[24h])) or vector(0)",
+    b.stat("Syncs, last 24h", "round(sum(increase(argocd_app_sync_total[24h]))) or vector(0)",
            thresholds=[("blue", None)])
     b.stat("Failed syncs, last 24h",
-           'sum(increase(argocd_app_sync_total{phase=~"Error|Failed"}[24h])) or vector(0)',
+           'round(sum(increase(argocd_app_sync_total{phase=~"Error|Failed"}[24h]))) or vector(0)',
            thresholds=GOOD_BAD)
     b.stat("Certificates not ready",
            'count(certmanager_certificate_ready_status{condition="False"} == 1) or vector(0)',
            thresholds=GOOD_BAD)
     b.table("Application state", "sum by (name, dest_namespace, sync_status, health_status) (argocd_app_info)",
-            w=12, h=10)
+            value="Count", w=12, h=10)
     b.graph("Sync activity", [("sum by (name, phase) (increase(argocd_app_sync_total[10m]))",
                                "{{name}} {{phase}}")], w=12, h=10)
 
     b.row("Certificates")
     b.table("Days until each certificate expires",
-            "sort((certmanager_certificate_expiration_timestamp_seconds - time()) / 86400)",
-            w=12, h=8, unit="d",
+            "sort(min by (namespace, name) "
+            "((certmanager_certificate_expiration_timestamp_seconds - time()) / 86400))",
+            value="Days left", w=12, h=8, unit="d",
             desc="cert-manager renews at two thirds of the lifetime. A low number means renewal is failing.")
     b.graph("Days left", [("(certmanager_certificate_expiration_timestamp_seconds - time()) / 86400",
                            "{{namespace}}/{{name}}")], w=12, h=8, unit="d")

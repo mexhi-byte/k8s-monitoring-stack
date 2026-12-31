@@ -219,7 +219,7 @@
       },
       "targets": [
         {
-          "expr": "sum(increase(argocd_app_sync_total[24h])) or vector(0)",
+          "expr": "round(sum(increase(argocd_app_sync_total[24h]))) or vector(0)",
           "instant": true,
           "refId": "A",
           "datasource": {
@@ -271,7 +271,7 @@
       },
       "targets": [
         {
-          "expr": "sum(increase(argocd_app_sync_total{phase=~\"Error|Failed\"}[24h])) or vector(0)",
+          "expr": "round(sum(increase(argocd_app_sync_total{phase=~\"Error|Failed\"}[24h]))) or vector(0)",
           "instant": true,
           "refId": "A",
           "datasource": {
@@ -399,7 +399,20 @@
       },
       "options": {
         "showHeader": true
-      }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "Count"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 9,
@@ -473,7 +486,7 @@
       },
       "targets": [
         {
-          "expr": "sort((certmanager_certificate_expiration_timestamp_seconds - time()) / 86400)",
+          "expr": "sort(min by (namespace, name) ((certmanager_certificate_expiration_timestamp_seconds - time()) / 86400))",
           "instant": true,
           "format": "table",
           "refId": "A",
@@ -492,7 +505,20 @@
       "options": {
         "showHeader": true
       },
-      "description": "cert-manager renews at two thirds of the lifetime. A low number means renewal is failing."
+      "description": "cert-manager renews at two thirds of the lifetime. A low number means renewal is failing.",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "Days left"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 12,
